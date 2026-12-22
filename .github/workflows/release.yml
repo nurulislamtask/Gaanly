@@ -157,24 +157,19 @@ jobs:
           path: release/*
           if-no-files-found: error
 
+  # The Windows, Linux and Android downloads are published as soon as they are built, so a slow queue for GitHub's
+  # Mac machines never holds an update back. The Mac and iPhone files are added to the same release when they finish.
   release:
-    needs: [windows, mac, linux, android, ios]
+    needs: [windows, linux, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
           path: downloads
           merge-multiple: true
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: AltStore source for iPhone updates
-        run: node scripts/altstore-source.mjs "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" downloads downloads/altstore.json
       - uses: softprops/action-gh-release@v3
         with:
           draft: false
@@ -182,3 +177,37 @@ jobs:
           generate_release_notes: true
           files: downloads/*
           fail_on_unmatched_files: true
+
+  release-apple:
+    needs: [release, mac, ios]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: "{mac,ios}"
+          path: downloads
+          merge-multiple: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: AltStore source for iPhone updates
+        run: |
+          mkdir -p downloads
+          if ls downloads/*-iOS.ipa >/dev/null 2>&1; then
+            node scripts/altstore-source.mjs "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" downloads downloads/altstore.json
+          fi
+      - name: Add the Mac and iPhone files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ls downloads/* >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" downloads/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "No Mac or iPhone build this time."
+          fi
