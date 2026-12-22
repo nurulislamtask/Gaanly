@@ -293,11 +293,19 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
   // A stream URL that expired mid-song gets one fresh try from the same spot before giving up.
   let retriedToken = -1;
+  let retries = 0;
 
   function onError(media: HTMLMediaElement) {
     const mine = token;
     const url = media.currentSrc || media.src;
-    if (capabilities.retryOnError && retriedToken !== mine) {
+    if (retriedToken !== mine) {
+      retriedToken = mine;
+      retries = 0;
+    }
+    // Android: forget the failed link and resolve another (a different YouTube client), up to three times.
+    if (capabilities.retryOnError && retries < 3) {
+      retries++;
+      void explainStreamError(url);
       const at = media.currentTime || get().position;
       load(get().index, { startAt: at, autoplay: true });
       retriedToken = token;

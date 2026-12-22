@@ -134,7 +134,8 @@ export default function App() {
           {legacy ? (
             <Navigate to={legacy} replace />
           ) : (
-            <Routes>
+            <div key={location.pathname} className="page-in">
+            <Routes location={location}>
               <Route path={paths.home} element={<Home />} />
               <Route path={paths.search} element={<Search />} />
               <Route path={paths.searchList} element={<BatchSearch />} />
@@ -148,6 +149,7 @@ export default function App() {
               <Route path="/playlist/:id" element={<Collection kind="playlist" />} />
               <Route path="*" element={<Home />} />
             </Routes>
+            </div>
           )}
         </main>
         {panelOpen && hasTrack && <SidePanel />}

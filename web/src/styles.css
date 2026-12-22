@@ -380,3 +380,18 @@
     animation: none;
   }
 }
+
+/* Motion polish: pages ease in, taps give back, lists stay cheap to draw. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.page-in { animation: page-in 0.32s var(--ease-out-expo) both; }
+button, [role="button"], a { -webkit-tap-highlight-color: transparent; transition: transform 0.18s var(--ease-out-expo), background-color 0.18s, color 0.18s, opacity 0.18s; }
+button:not(:disabled):active, a:active { transform: scale(0.96); }
+img { content-visibility: auto; }
+.no-scrollbar, .scroll-area { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+@media (prefers-reduced-motion: reduce) {
+  .page-in { animation: none; }
+  button:not(:disabled):active, a:active { transform: none; }
+}

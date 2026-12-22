@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { DEFAULT_CLIENTS, directAudio, fetchRemoteClients, validClients, type DirectAudio } from "../../../server/src/directAudio";
 import { msg, tr } from "../../../server/src/i18n";
 import { getLang } from "../i18n";
@@ -63,19 +63,55 @@ async function resolveOnIos(id: string): Promise<DirectAudio | null> {
   }
 }
 
+// More clients to fall back on when the configured ones give a link that YouTube then refuses to serve.
+const EXTRA_CLIENTS = ["ANDROID_VR", "TV", "IOS", "WEB_EMBEDDED"];
+const cacheClient = new Map<string, string>();
+const bad = new Map<string, Set<string>>();
+
+/** True when YouTube really hands out bytes at this URL (a 2-byte ranged request). */
+async function serves(url: string): Promise<boolean> {
+  if (Capacitor.getPlatform() !== "android") return true;
+  try {
+    const r = await Promise.race([
+      CapacitorHttp.request({ url, method: "GET", headers: { Range: "bytes=0-1", "User-Agent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip" }, responseType: "blob" }),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error("slow")), 6000)),
+    ]);
+    return r.status === 200 || r.status === 206;
+  } catch {
+    return true; // can't tell: don't throw a possibly good link away
+  }
+}
+
 async function resolve(id: string): Promise<DirectAudio> {
   const native = await resolveOnIos(id);
   if (native) {
     cache.set(id, native);
     return native;
   }
-  try {
-    const resolved = await directAudio(id, clients, getLang());
-    cache.set(id, resolved);
-    return resolved;
-  } catch (e) {
-    throw new ApiError(404, (e as Error).message || tr(getLang(), msg("noAudio")));
+  const skip = bad.get(id) ?? new Set<string>();
+  const order = [...clients, ...EXTRA_CLIENTS.filter((c) => !clients.includes(c))];
+  const ranked = [...order.filter((c) => !skip.has(c)), ...order.filter((c) => skip.has(c))];
+  let reason = "";
+  let firstUnchecked: { r: DirectAudio; c: string } | null = null;
+  for (const c of ranked) {
+    try {
+      const r = await directAudio(id, [c], getLang());
+      if (await serves(r.url)) {
+        cache.set(id, r);
+        cacheClient.set(id, c);
+        return r;
+      }
+      firstUnchecked ??= { r, c };
+    } catch (e) {
+      reason = (e as Error).message || reason;
+    }
   }
+  if (firstUnchecked) {
+    cache.set(id, firstUnchecked.r);
+    cacheClient.set(id, firstUnchecked.c);
+    return firstUnchecked.r;
+  }
+  throw new ApiError(404, reason || tr(getLang(), msg("noAudio")));
 }
 
 /** A track's stream, from cache while its URL is still good for a minute or more. */
@@ -92,5 +128,10 @@ export function resolveAudio(id: string): Promise<DirectAudio> {
 
 /** Forgets the stream behind a URL that stopped working, so the next try resolves a fresh one. */
 export function forgetUrl(url: string) {
-  for (const [id, r] of cache) if (r.url === url) cache.delete(id);
+  for (const [id, r] of cache) {
+    if (r.url !== url) continue;
+    cache.delete(id);
+    const c = cacheClient.get(id);
+    if (c) bad.set(id, (bad.get(id) ?? new Set()).add(c));
+  }
 }
