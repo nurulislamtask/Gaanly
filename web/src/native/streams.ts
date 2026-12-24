@@ -64,7 +64,7 @@ async function resolveOnIos(id: string): Promise<DirectAudio | null> {
 }
 
 // More clients to fall back on when the configured ones give a link that YouTube then refuses to serve.
-const EXTRA_CLIENTS = ["ANDROID_VR", "TV", "IOS", "WEB_EMBEDDED"];
+const EXTRA_CLIENTS = ["TV", "IOS", "WEB_EMBEDDED"];
 const cacheClient = new Map<string, string>();
 const bad = new Map<string, Set<string>>();
 
@@ -126,11 +126,30 @@ export function resolveAudio(id: string): Promise<DirectAudio> {
   return job;
 }
 
+/** Songs whose direct link the player refused: the next try downloads the audio through Android's own HTTP stack. */
+const failedIds = new Set<string>();
+const PREFER = "gaanly:preferFile";
+/** Once one direct link has failed on this phone, every song goes through the downloader straight away. */
+export const hasFailed = (id: string) => {
+  if (failedIds.has(id)) return true;
+  try {
+    return localStorage.getItem(PREFER) === "1";
+  } catch {
+    return false;
+  }
+};
+
 /** Forgets the stream behind a URL that stopped working, so the next try resolves a fresh one. */
 export function forgetUrl(url: string) {
   for (const [id, r] of cache) {
     if (r.url !== url) continue;
     cache.delete(id);
+    failedIds.add(id);
+    try {
+      localStorage.setItem(PREFER, "1");
+    } catch {
+      /* ignore */
+    }
     const c = cacheClient.get(id);
     if (c) bad.set(id, (bad.get(id) ?? new Set()).add(c));
   }

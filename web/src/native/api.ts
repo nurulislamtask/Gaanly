@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import {
@@ -23,7 +24,7 @@ import { ApiError, type GaanlyApi, type SystemInfo } from "../lib/apiTypes";
 import "./android";
 import { media } from "./media";
 import { nativeStorage } from "./storage";
-import { forgetUrl, resolveAudio } from "./streams";
+import { forgetUrl, hasFailed, resolveAudio } from "./streams";
 
 // The Android backend: the Gaanly server's own code (search, genres, artists, albums, library), running on the
 // phone instead of behind HTTP. The build swaps lib/api.ts for this module (see vite.config.ts).
@@ -129,7 +130,36 @@ export const api: GaanlyApi = {
 };
 
 /** On the phone, the media element plays YouTube's stream directly: resolved here, no proxy needed. */
-export const streamSource = (id: string): Promise<string> => resolveAudio(id).then((r) => r.url);
+export const streamSource = (id: string): Promise<string> =>
+  hasFailed(id) ? playFromFile(id) : resolveAudio(id).then((r) => r.url);
+
+const CACHE_KEY = "gaanly:audio-cache";
+
+/**
+ * When the web view's player can't read YouTube's link (it asks for the whole stream at once, which YouTube refuses),
+ * the song is fetched in ranged pieces by the app's native code, saved in the app folder and played from there.
+ */
+async function playFromFile(id: string): Promise<string> {
+  const plugin = (Capacitor as unknown as { Plugins?: Record<string, { downloadAudio?: (o: object) => Promise<unknown> }> }).Plugins?.GaanlyDevice;
+  if (!plugin?.downloadAudio) return resolveAudio(id).then((r) => r.url);
+  const r = await resolveAudio(id);
+  const path = `gaanly-cache/${id}.m4a`;
+  await plugin.downloadAudio({ url: r.url, path, userAgent: navigator.userAgent });
+  // Keep only the last few songs.
+  try {
+    const list: string[] = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "[]").filter((x: string) => x !== id);
+    list.push(id);
+    while (list.length > 8) {
+      const old = list.shift()!;
+      await Filesystem.deleteFile({ path: `gaanly-cache/${old}.m4a`, directory: Directory.Data }).catch(() => {});
+    }
+    localStorage.setItem(CACHE_KEY, JSON.stringify(list));
+  } catch {
+    /* the cache list is only housekeeping */
+  }
+  const { uri } = await Filesystem.getUri({ path, directory: Directory.Data });
+  return Capacitor.convertFileSrc(uri);
+}
 
 export async function explainStreamError(url: string): Promise<{ message: string }> {
   forgetUrl(url);
