@@ -1,3 +1,4 @@
+import { swr } from "../lib/swr";
 import { ArrowsClockwiseIcon, CaretDownIcon, PlayIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
@@ -122,7 +123,7 @@ function Hero({ onTracks }: { onTracks: (tracks: Track[]) => void }) {
   const [tracks, setTracks] = useState<Track[]>([]);
   useEffect(() => {
     const ctl = new AbortController();
-    api.discoverShelf("yt-trending", ctl.signal).then(
+    swr("shelf:yt-trending", () => api.discoverShelf("yt-trending")).then(
       (s) => {
         const top = s.tracks.slice(0, 8);
         setTracks(top);
@@ -171,7 +172,7 @@ function titleOf(def: ShelfDef, t: ReturnType<typeof useT>): string {
 
 /** A song shelf: one search, or several merged (a singer's catalogue), keeping a singer's own songs only. */
 async function loadSongs(def: Extract<ShelfDef, { kind: "songs" }>, signal: AbortSignal): Promise<DiscoverShelf> {
-  const lists = await Promise.all([def.query, ...(def.more ?? [])].map((q) => api.search(q, "song", signal).catch(() => [] as Track[])));
+  const lists = await Promise.all([def.query, ...(def.more ?? [])].map((q) => swr(`song:${q}`, () => api.search(q, "song", signal)).catch(() => [] as Track[])));
   let tracks = lists.flat();
   if (def.match) {
     const want = def.match.toLowerCase();
@@ -280,7 +281,7 @@ export function Feed() {
           onLoaded={(data) => setLoaded((l) => ({ ...l, [key]: data }))}
           load={
             def.kind === "discover"
-              ? (signal) => api.discoverShelf(def.id, signal)
+              ? () => swr(`shelf:${def.id}`, () => api.discoverShelf(def.id))
               : (signal) => loadSongs(def, signal)
           }
         />

@@ -1,3 +1,4 @@
+import { swr } from "../lib/swr";
 import { LogoMark } from "./Brand";
 import { PlayIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
@@ -39,7 +40,7 @@ function TopArtists() {
     for (const n of names) {
       if (artistPhotos.has(n)) continue;
       artistPhotos.set(n, "");
-      api.search(n, "song").then(
+      swr(`song:${n}`, () => api.search(n, "song")).then(
         (r) => {
           artistPhotos.set(n, r[0]?.art || r[0]?.thumb || "");
           if (live) bump((v) => v + 1);
@@ -142,18 +143,18 @@ export function ForYou() {
 
   useEffect(() => {
     const ctl = new AbortController();
-    (seed ? api.radio(seed.id) : api.discoverShelf("sp-hits", ctl.signal).then((s) => s.tracks)).then(
+    (seed ? api.radio(seed.id) : swr("shelf:sp-hits", () => api.discoverShelf("sp-hits")).then((s) => s.tracks)).then(
       (r) => !ctl.signal.aborted && setPicks((r ?? []).slice(0, 8)),
       () => {},
     );
-    api.discoverShelf("yt-trending", ctl.signal).then((s) => setTrending(s.tracks ?? []), () => {});
-    if (artist) api.search(artist, "song", ctl.signal).then((r) => setBecause((r ?? []).slice(0, 6)), () => {});
+    swr("shelf:yt-trending", () => api.discoverShelf("yt-trending")).then((s) => setTrending(s.tracks ?? []), () => {});
+    if (artist) swr(`song:${artist}`, () => api.search(artist, "song")).then((r) => setBecause((r ?? []).slice(0, 6)), () => {});
     return () => ctl.abort();
   }, [seed?.id, artist]);
 
   const vibe = async (q: string) => {
     try {
-      const r = await api.search(`${q} music`, "song");
+      const r = await swr(`song:${q} music`, () => api.search(`${q} music`, "song"));
       if (r.length) playList(r, 0);
     } catch {
       /* offline */
