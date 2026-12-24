@@ -126,18 +126,9 @@ export function resolveAudio(id: string): Promise<DirectAudio> {
   return job;
 }
 
-/** Songs whose direct link the player refused: the next try downloads the audio through Android's own HTTP stack. */
+/** Songs whose direct link the player refused (only those): the retry fetches the audio through Android's own HTTP stack. */
 const failedIds = new Set<string>();
-const PREFER = "gaanly:preferFile";
-/** Once one direct link has failed on this phone, every song goes through the downloader straight away. */
-export const hasFailed = (id: string) => {
-  if (failedIds.has(id)) return true;
-  try {
-    return localStorage.getItem(PREFER) === "1";
-  } catch {
-    return false;
-  }
-};
+export const hasFailed = (id: string) => failedIds.has(id);
 
 /** Forgets the stream behind a URL that stopped working, so the next try resolves a fresh one. */
 export function forgetUrl(url: string) {
@@ -145,11 +136,6 @@ export function forgetUrl(url: string) {
     if (r.url !== url) continue;
     cache.delete(id);
     failedIds.add(id);
-    try {
-      localStorage.setItem(PREFER, "1");
-    } catch {
-      /* ignore */
-    }
     const c = cacheClient.get(id);
     if (c) bad.set(id, (bad.get(id) ?? new Set()).add(c));
   }
