@@ -99,21 +99,49 @@ function reason(e: unknown): string {
  */
 export async function search(query: string, type: "song" | "video", lang?: Lang): Promise<Track[]> {
   const failures: string[] = [];
-  try {
-    const tracks = tracksFrom(await withClient((yt) => yt.music.search(query, { type }), lang), type);
-    if (tracks.length) return tracks;
-    failures.push("YouTube Music: no results");
-  } catch (e) {
-    failures.push(`YouTube Music: ${reason(e)}`);
-  }
-  try {
-    const result = await withClient((yt) => yt.search(query, { type: "video" }), lang);
-    const tracks = (result.videos ?? []).map((v) => toTrack(v, "video")).filter((t): t is Track => !!t);
-    if (tracks.length) return tracks;
-    failures.push("YouTube: no results");
-  } catch (e) {
-    failures.push(`YouTube: ${reason(e)}`);
-  }
+  const music = async (): Promise<Track[]> => {
+    try {
+      const tracks = tracksFrom(await withClient((yt) => yt.music.search(query, { type }), lang), type);
+      if (!tracks.length) failures.push("YouTube Music: no results");
+      return tracks;
+    } catch (e) {
+      failures.push(`YouTube Music: ${reason(e)}`);
+      return [];
+    }
+  };
+  const plain = async (): Promise<Track[]> => {
+    try {
+      const result = await withClient((yt) => yt.search(query, { type: "video" }), lang);
+      const tracks = (result.videos ?? []).map((v) => toTrack(v, "video")).filter((t): t is Track => !!t);
+      if (!tracks.length) failures.push("YouTube: no results");
+      return tracks;
+    } catch (e) {
+      failures.push(`YouTube: ${reason(e)}`);
+      return [];
+    }
+  };
+  // YouTube Music first; if it hasn't answered in 2.5 s (or answers nothing), plain YouTube joins the race and the
+  // first real answer wins, so one slow endpoint never holds the results up.
+  const first = await new Promise<Track[]>((resolve) => {
+    let pending = 2;
+    let started = false;
+    const done = (tracks: Track[]) => {
+      if (tracks.length) return resolve(tracks);
+      if (--pending === 0) resolve([]);
+    };
+    const startPlain = () => {
+      if (started) return;
+      started = true;
+      void plain().then(done);
+    };
+    const timer = setTimeout(startPlain, 2500);
+    void music().then((t) => {
+      clearTimeout(timer);
+      if (!t.length) startPlain();
+      done(t);
+    });
+  });
+  if (first.length) return first;
   let entries: Awaited<ReturnType<typeof ytdlpSearch>>;
   try {
     entries = await ytdlpSearch(query);

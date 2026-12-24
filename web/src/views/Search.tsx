@@ -1,3 +1,4 @@
+import { swr } from "../lib/swr";
 import {
   ArrowRightIcon,
   ArrowUpLeftIcon,
@@ -122,7 +123,7 @@ export default function Search() {
     const found: Promise<number> =
       kind === "album"
         ? api.searchAlbums(q, ctrl.signal).then((list) => (setAlbums(list), setResults(null), list.length))
-        : api.search(q, kind, ctrl.signal).then((list) => (setResults(list), setAlbums(null), list.length));
+        : swr(`search:${kind}:${q.toLowerCase()}`, () => api.search(q, kind, ctrl.signal), 10 * 60_000).then((list) => (setResults(list), setAlbums(null), list.length));
     found
       .then(() => {
         setState("ok");
