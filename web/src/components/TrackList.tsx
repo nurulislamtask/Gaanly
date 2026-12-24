@@ -7,6 +7,7 @@ import { selectCurrent, usePlayer } from "../player/player";
 import { useAppearance } from "../stores/appearance";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
+import { api } from "../lib/api";
 import { Artwork } from "./Artwork";
 import { Equalizer } from "./Brand";
 
@@ -47,6 +48,8 @@ const TrackRow = memo(function TrackRow({ track, position, onPlay, playlistId, s
       <button
         type="button"
         onClick={onPlay}
+        onPointerEnter={() => warm(track.id)}
+        onTouchStart={() => warm(track.id)}
         aria-label={t.common.playX(track.title)}
         className="absolute inset-0 rounded-xl focus-visible:outline-offset-[-2px]"
       />
@@ -114,6 +117,15 @@ interface ListProps {
   playlistId?: string;
   showAlbum?: boolean;
   header?: boolean;
+}
+
+/** Starts resolving a song's stream as the pointer lands on it, so the click that follows plays at once. */
+const warmed = new Set<string>();
+function warm(id: string) {
+  if (warmed.has(id)) return;
+  warmed.add(id);
+  if (warmed.size > 200) warmed.clear();
+  api.prepare(id).catch(() => warmed.delete(id));
 }
 
 export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted = true, header = true }: ListProps) {
