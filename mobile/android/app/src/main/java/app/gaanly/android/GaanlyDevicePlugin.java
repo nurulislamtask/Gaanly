@@ -111,6 +111,7 @@ public class GaanlyDevicePlugin extends Plugin {
                 long total = clen == null ? 0 : Long.parseLong(clen);
                 final int chunk = 1024 * 1024;
                 long pos = 0;
+                boolean whole = false;
                 try (OutputStream os = new FileOutputStream(out)) {
                     byte[] buf = new byte[32 * 1024];
                     while (true) {
@@ -124,12 +125,24 @@ public class GaanlyDevicePlugin extends Plugin {
                             }
                         }
                         q.append(q.length() == 0 ? "?" : "&").append("range=").append(pos).append("-").append(end);
-                        HttpURLConnection c = (HttpURLConnection) new URL(part + q).openConnection();
+                        String target = whole ? link : part + q;
+                        HttpURLConnection c = (HttpURLConnection) new URL(target).openConnection();
                         c.setConnectTimeout(20000);
                         c.setReadTimeout(30000);
                         c.setRequestProperty("User-Agent", agent);
-                        c.setRequestProperty("Range", "bytes=" + pos + "-" + end);
+                        if (!whole) c.setRequestProperty("Range", "bytes=" + pos + "-" + end);
                         int code = c.getResponseCode();
+                        // 416: asked for bytes past the end, which just means the whole file is already here.
+                        if (code == 416 && pos > 0) {
+                            c.disconnect();
+                            break;
+                        }
+                        // The first ranged request refused (a wrong length in the link): ask for the stream whole.
+                        if (code == 416 && pos == 0 && !whole) {
+                            c.disconnect();
+                            whole = true;
+                            continue;
+                        }
                         if (code >= 400) throw new Exception("HTTP " + code);
                         long got = 0;
                         try (InputStream in = c.getInputStream()) {
@@ -142,6 +155,10 @@ public class GaanlyDevicePlugin extends Plugin {
                             c.disconnect();
                         }
                         if (got == 0) break;
+                        if (whole) {
+                            pos += got;
+                            break;
+                        }
                         pos += got;
                         if (total > 0 ? pos >= total : got < chunk) break;
                     }
