@@ -24,6 +24,7 @@ import { ApiError, type GaanlyApi, type SystemInfo } from "../lib/apiTypes";
 import "./android";
 import { media } from "./media";
 import { nativeStorage } from "./storage";
+import * as streams from "./streams";
 import { forgetUrl, hasFailed, resolveAudio } from "./streams";
 
 // The Android backend: the Gaanly server's own code (search, genres, artists, albums, library), running on the
@@ -163,7 +164,8 @@ async function playFromFile(id: string): Promise<string> {
 
 export async function explainStreamError(url: string): Promise<{ message: string }> {
   forgetUrl(url);
-  return { message: navigator.onLine ? getT().player.streamFailed : getT().player.offline };
+  const base = navigator.onLine ? getT().player.streamFailed : getT().player.offline;
+  return { message: navigator.onLine && streams.lastDiag ? `${base} [${streams.lastDiag}]` : base };
 }
 
 /** Backups are shared through Android's share sheet (save to Files, Drive, send to the computer…). */

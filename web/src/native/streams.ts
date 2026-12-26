@@ -69,15 +69,24 @@ const cacheClient = new Map<string, string>();
 const bad = new Map<string, Set<string>>();
 
 /** True when YouTube really hands out bytes at this URL (a 2-byte ranged request). */
-async function serves(url: string): Promise<boolean> {
+export let lastDiag = "";
+const notes: string[] = [];
+const note = (n: string) => {
+  notes.push(n);
+  lastDiag = notes.slice(-6).join(" ");
+};
+
+async function serves(url: string, tag = ""): Promise<boolean> {
   if (Capacitor.getPlatform() !== "android") return true;
   try {
     const r = await Promise.race([
       CapacitorHttp.request({ url, method: "GET", headers: { Range: "bytes=0-1", "User-Agent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip" }, responseType: "blob" }),
       new Promise<never>((_, no) => setTimeout(() => no(new Error("slow")), 6000)),
     ]);
+    note(`${tag}:${r.status}`);
     return r.status === 200 || r.status === 206;
-  } catch {
+  } catch (e) {
+    note(`${tag}:${(e as Error).message.slice(0, 20)}`);
     return true; // can't tell: don't throw a possibly good link away
   }
 }
@@ -96,7 +105,7 @@ async function resolve(id: string): Promise<DirectAudio> {
   for (const c of ranked) {
     try {
       const r = await directAudio(id, [c], getLang());
-      if (await serves(r.url)) {
+      if (await serves(r.url, c)) {
         cache.set(id, r);
         cacheClient.set(id, c);
         return r;
@@ -104,6 +113,7 @@ async function resolve(id: string): Promise<DirectAudio> {
       firstUnchecked ??= { r, c };
     } catch (e) {
       reason = (e as Error).message || reason;
+      note(`${c}:x(${reason.slice(0, 40)})`);
     }
   }
   if (firstUnchecked) {
